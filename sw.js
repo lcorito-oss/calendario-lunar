@@ -1,4 +1,4 @@
-const CACHE = "calendario-lunar-v10";
+const CACHE = "calendario-lunar-v11";
 const ASSETS = [
   "./",
   "./index.html",

@@ -972,8 +972,45 @@ const nombre = e => {
   return NOMBRES[Math.round(phase/45) % 8];
 };
 
+// Giro de la Luna tal como se muestra afuera, desde San Francisco del Oro:
+// la foto gira con su polo norte y la sombra apunta hacia el Sol.
+// Si la Luna está bajo el horizonte se usa la orientación de su salida o
+// su puesta más cercana, que es como se vio o se verá.
+function orientacionLuna(t){
+  const estado = tt => {
+    const { ra, dec } = moonRaDec(tt);
+    const sol = sunPos(tt);
+    const d = tt/86400000 + 2440587.5 - 2451545;
+    const lst = (280.46061837 + 360.98564736629*d + LON)*R;
+    const m = [Math.cos(dec)*Math.cos(ra), Math.cos(dec)*Math.sin(ra), Math.sin(dec)];
+    const s = [Math.cos(sol.dec*R)*Math.cos(sol.ra), Math.cos(sol.dec*R)*Math.sin(sol.ra), Math.sin(sol.dec*R)];
+    const z = [Math.cos(LAT*R)*Math.cos(lst), Math.cos(LAT*R)*Math.sin(lst), Math.sin(LAT*R)];
+    const dot = (a,b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    const norm = a => { const n = Math.hypot(a[0],a[1],a[2]); return [a[0]/n, a[1]/n, a[2]/n]; };
+    const alt = Math.asin(Math.max(-1, Math.min(1, dot(m,z))))/R;
+    const sm = dot(s,m), zm = dot(z,m);
+    const b = norm([s[0]-sm*m[0], s[1]-sm*m[1], s[2]-sm*m[2]]);
+    const u = norm([z[0]-zm*m[0], z[1]-zm*m[1], z[2]-zm*m[2]]);
+    const r = [m[1]*u[2]-m[2]*u[1], m[2]*u[0]-m[0]*u[2], m[0]*u[1]-m[1]*u[0]];
+    const rotSombra = Math.atan2(-dot(b,u), dot(b,r))/R;
+    const pm = m[2];
+    const nt = norm([-pm*m[0], -pm*m[1], 1-pm*m[2]]);
+    const rotFoto = Math.atan2(dot(nt,r), dot(nt,u))/R;
+    return { alt, rotFoto, rotSombra };
+  };
+  const e = estado(t);
+  if (e.alt > -1) return e;
+  for (let min = 5; min <= 840; min += 5){
+    const antes = estado(t - min*60000);
+    if (antes.alt > -1) return antes;
+    const despues = estado(t + min*60000);
+    if (despues.alt > -1) return despues;
+  }
+  return e;
+}
+
 let moonCounter = 0;
-function moonSvg(e, size){
+function moonSvg(e, size, t){
   const id = "moon-" + moonCounter++;
   const r = 46;
   const phase = ((e % 360) + 360) % 360;
@@ -982,13 +1019,21 @@ function moonSvg(e, size){
   const rx = (r * Math.abs(Math.cos(angle * R))).toFixed(2);
   const sweep = angle < 90 ? 0 : 1;
   const lightPath = "M50 4 A46 46 0 0 1 50 96 A" + rx + " 46 0 0 " + sweep + " 50 4 Z";
-  const transform = waning ? ' transform="translate(100 0) scale(-1 1)"' : "";
+  // Sin hora: diagrama clásico. Con hora: la Luna como se muestra afuera.
+  let rotFoto = 0, rotSombra = waning ? 180 : 0;
+  if (t != null){
+    const o = orientacionLuna(t);
+    rotFoto = o.rotFoto;
+    rotSombra = o.rotSombra;
+  }
+  const giroFoto = ' transform="rotate(' + rotFoto.toFixed(1) + ' 50 50)"';
+  const transform = ' transform="rotate(' + rotSombra.toFixed(1) + ' 50 50)"';
   const litClip = id + "-light";
   const darkClip = id + "-dark";
   let illuminated = "";
   if (illum(angle) > .003) {
     illuminated = '<g clip-path="url(#' + litClip + ')">' +
-      '<image href="assets/moon-surface.png" x="4" y="4" width="92" height="92" preserveAspectRatio="xMidYMid meet"/>' +
+      '<image href="assets/moon-surface.png" x="4" y="4" width="92" height="92" preserveAspectRatio="xMidYMid meet"' + giroFoto + '/>' +
       '<circle cx="50" cy="50" r="46" fill="url(#' + id + '-shade)" opacity=".2"/>' +
       '</g>';
   }
@@ -1000,12 +1045,12 @@ function moonSvg(e, size){
       '<clipPath id="' + darkClip + '" clip-rule="evenodd"><circle cx="50" cy="50" r="46"/><path d="' + lightPath + '"' + transform + '/></clipPath>' +
     '</defs>' +
     '<circle cx="50" cy="50" r="46" fill="url(#' + id + '-night)"/>' +
-    '<g clip-path="url(#' + darkClip + ')" opacity=".08"><image href="assets/moon-surface.png" x="4" y="4" width="92" height="92" preserveAspectRatio="xMidYMid meet"/></g>' +
+    '<g clip-path="url(#' + darkClip + ')" opacity=".08"><image href="assets/moon-surface.png" x="4" y="4" width="92" height="92" preserveAspectRatio="xMidYMid meet"' + giroFoto + '/></g>' +
     illuminated +
     '<circle cx="50" cy="50" r="46" fill="none" stroke="#d5d3ca" stroke-opacity=".32" stroke-width="1.1"/>' +
     '</svg>';
 }
-function moon(e, big){ return moonSvg(e, big ? 190 : 34); }
+function moon(e, big, t){ return moonSvg(e, big ? 190 : 34, t); }
 
 const SKY_GALAXIES = [
   {name:"M31 Andrómeda",ra:10.6847,dec:41.2692},
@@ -1120,7 +1165,7 @@ function sunPos(t){
   // La diferencia L0 − RA debe envolverse a [−180, 180]: atan2 devuelve RA en
   // [−180, 180] y sin envolver la ecuación del tiempo salía 1440 min (un día) de más.
   const eqTime = 4*((((L0 - 0.0057183 - raDeg) % 360) + 540) % 360 - 180);
-  return { dec, eqTime };
+  return { dec, eqTime, ra: raDeg*R };
 }
 function sunEvent(d0, zenithDeg, which){
   const { dec, eqTime } = sunPos(d0 + 43200000);
@@ -1198,7 +1243,9 @@ const $ = id => document.getElementById(id);
 function hero(){
   const noon = Date.UTC(sel.getFullYear(), sel.getMonth(), sel.getDate(), 18);
   const e = elong(noon);
-  $("heroMoon").innerHTML = moon(e, true);
+  const esHoy = key(sel) === key(now);
+  const tHero = esHoy ? Date.now() : moonTransit(sel.getFullYear(), sel.getMonth(), sel.getDate());
+  $("heroMoon").innerHTML = moon(e, true, tHero);
   $("heroName").textContent = nombre(e);
   const namedDay = NOMBRADAS[dkey(sel)];
   const heroNamed = $("heroNamed");
@@ -1243,7 +1290,7 @@ function tonight(){
   else if (!visible && rs.rise && rs.rise > t) cuentaTxt = "Sale en " + cuenta(rs.rise - t);
   else if (!visible && rs.set && rs.set < t) cuentaTxt = "Se puso hace " + cuenta(t - rs.set);
   else if (!visible && rs.rise && rs.rise < t) cuentaTxt = "Salió hace " + cuenta(t - rs.rise);
-  $("tonight").innerHTML = moon(e) +
+  $("tonight").innerHTML = moon(e, false, t) +
     '<div><h2>Esta noche</h2>' +
     '<p><span class="st' + (visible ? '' : ' down') + '">' + (visible ? "La Luna se ve ahora" : "La Luna está bajo el horizonte") + '</span>' +
     (cuentaTxt ? ' · ' + cuentaTxt : '') + '</p>' +
