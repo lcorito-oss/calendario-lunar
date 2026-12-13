@@ -1459,7 +1459,7 @@ function render(){
       : '<span class="ev">' + MAIN[ev.i] + '<br>' + hora(new Date(ev.t)) + '</span>').join("");
     const eclipse = dayEvents.find(ev => ev.kind === "eclipse");
     const extraLabel = eclipse ? ", eclipse lunar " + eclipse.tipo.toLowerCase() : "";
-    h += '<button class="' + cls + '" data-d="' + d + '" aria-label="' + d + ' de ' + MESES[month] + ': ' + nombre(e) + ', ' + Math.round(illum(e)*100) + '%' + extraLabel + '"><span class="n">' + d + '</span>' + moon(e) + '<span class="p">' + Math.round(illum(e)*100) + '%</span>' + labels + '</button>';
+    h += '<button class="' + cls + '" data-d="' + d + '" aria-label="' + d + ' de ' + MESES[month] + ': ' + nombre(e) + ', ' + Math.round(illum(e)*100) + '%' + extraLabel + '"><span class="n">' + d + '</span>' + moon(e, false, moonTransit(year, month, d)) + '<span class="p">' + Math.round(illum(e)*100) + '%</span>' + labels + '</button>';
   }
   $("grid").innerHTML = h;
   $("events").innerHTML = evs.map(ev => {
